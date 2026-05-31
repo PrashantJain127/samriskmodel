@@ -4,9 +4,9 @@ spring:
   config:
     import: optional:classpath:application-samrisk-default.yml
   datasource:
-    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3306}/samlms?allowPublicKeyRetrieval=true&useSSL=false
-    username: samlms
-    password: bIeyjtdQvG0bEx
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:${MYSQL_PORT:3306}/samlms?allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${SPRING_DATASOURCE_USERNAME:samlms}
+    password: ${SPRING_DATASOURCE_PASSWORD:bIeyjtdQvG0bEx}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
@@ -18,15 +18,16 @@ spring:
     locations: classpath:db/migration
 
 server:
-  port: 8081
+  port: ${PORT:8081}
 
 samrisk:
   enabled: true
   api:
-    base-path: /api/v1/risk
+    base-path: ${SAMRISK_API_BASE_PATH:/api/v1/risk}
   scoring:
-    mode: FORMULA
-    ml-enabled: false
-    base-url: http://127.0.0.1:8765
+    mode: ${SAMRISK_SCORING_MODE:FORMULA}
+    ml-enabled: ${SAMRISK_ML_ENABLED:false}
+    base-url: ${SAMRISK_ML_BASE_URL:http://127.0.0.1:8765}
   formula:
     enabled: true
+

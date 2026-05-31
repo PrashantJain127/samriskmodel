@@ -33,9 +33,21 @@ def _load_pipeline():
     global _pipeline
     path = _model_path()
     if not path.is_file():
-        raise FileNotFoundError(
-            f"Model not found at {path}. Train first: python -m src.train"
-        )
+        print(f"Model file not found at {path}. Starting automatic training pipeline...")
+        try:
+            import sys
+            from .train import main as train_model
+            # Clear command line arguments during auto-train to prevent Flask/Gunicorn args from breaking argparse
+            old_argv = sys.argv
+            sys.argv = [sys.argv[0]]
+            train_model()
+            sys.argv = old_argv
+            print("Automatic training completed successfully!")
+        except Exception as e:
+            print(f"FAILED to auto-train model pipeline: {e}")
+            raise FileNotFoundError(
+                f"Model not found at {path} and auto-training failed: {e}"
+            ) from e
     _pipeline = joblib.load(path)
 
 
@@ -43,7 +55,14 @@ def _load_pipeline():
 def health():
     path = _model_path()
     ok = path.is_file() and _pipeline is not None
-    return jsonify({"status": "ok" if ok else "no_model", "modelPath": str(path)}), 200 if ok else 503
+    return jsonify({
+        "status": "UP" if ok else "DOWN",
+        "modelPath": str(path),
+        "application": "UP",
+        "pythonModel": "UP" if ok else "DOWN",
+        "version": "1.0.0"
+    }), 200 if ok else 503
+
 
 
 @app.post("/v1/score")

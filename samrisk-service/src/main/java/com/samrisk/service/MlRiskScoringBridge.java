@@ -57,4 +57,17 @@ public class MlRiskScoringBridge {
                     e);
         }
     }
+
+    public boolean checkSidecarHealth() {
+        String baseUrl = properties.getScoring().getBaseUrl();
+        String url = baseUrl.replaceAll("/+$", "") + "/health";
+        try {
+            ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+            return response.getStatusCode().is2xxSuccessful();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }
+
+

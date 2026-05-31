@@ -11,18 +11,25 @@ import org.springframework.stereotype.Service;
 import com.samrisk.api.RiskScoreRequest;
 import com.samrisk.api.RiskScoreResponse;
 import com.samrisk.config.SamRiskProperties;
+import com.samrisk.data.model.ScoringMatrix;
+import com.samrisk.data.model.ScoringMatrixBand;
+import com.samrisk.service.ScoringMatrixService;
 
 /**
- * Matrix-driven inclusive finance scorecard: weighted sum of band lookups per feature.
- * Higher {@code riskScore0To100} = higher risk.
+ * Dynamic DB scorecard calculation engine: weighted sum of dynamic band points.
+ * Fully configurable by business users without modifications to source code.
  */
 @Service
 public class ConfigurableRiskFormulaEngine {
 
     private final SamRiskProperties properties;
+    private final ScoringMatrixService scoringMatrixService;
 
-    public ConfigurableRiskFormulaEngine(SamRiskProperties properties) {
+    public ConfigurableRiskFormulaEngine(
+            SamRiskProperties properties, 
+            ScoringMatrixService scoringMatrixService) {
         this.properties = properties;
+        this.scoringMatrixService = scoringMatrixService;
     }
 
     public boolean isEnabled() {
@@ -33,79 +40,104 @@ public class ConfigurableRiskFormulaEngine {
         if (!isEnabled()) {
             throw new IllegalStateException("samrisk.formula.enabled is false");
         }
-        List<SamRiskProperties.ParameterRule> rules = properties.getFormula().getParameters();
-        if (rules == null || rules.isEmpty()) {
-            throw new IllegalStateException("samrisk.formula.parameters is empty");
-        }
 
-        double weightSum = rules.stream().mapToDouble(SamRiskProperties.ParameterRule::getWeight).sum();
-        if (weightSum <= 0) {
-            throw new IllegalStateException("Formula parameter weights must sum to > 0");
+        // Fetch dynamic active matrix from database
+        ScoringMatrix activeMatrix = scoringMatrixService.getActiveMatrix();
+
+        double wIncome = activeMatrix.getIncomeWeight();
+        double wDti = activeMatrix.getDtiWeight();
+        double wCreditMonths = activeMatrix.getCreditMonthsWeight();
+        double wDelinquencies = activeMatrix.getCibilWeight(); // Maps to cibil/credit history weight
+        double wEmployment = activeMatrix.getEmploymentWeight();
+        double weightSum = wIncome + wDti + wCreditMonths + wDelinquencies + wEmployment;
+        
+        if (weightSum <= 0.0) {
+            throw new IllegalStateException("Database matrix weights must sum to > 0");
         }
 
         Map<String, Object> breakdown = new LinkedHashMap<>();
-        double weightedRisk = 0;
+        
+        // Evaluate each of the 5 parameters
+        double pIncome = lookupPoints(request.annualIncome().doubleValue(), "annualIncome", activeMatrix.getBands());
+        double pDti = lookupPoints(request.debtToIncome().doubleValue(), "debtToIncome", activeMatrix.getBands());
+        double pCreditMonths = lookupPoints(request.creditMonths().doubleValue(), "creditMonths", activeMatrix.getBands());
+        double pDelinquencies = lookupPoints(request.numDelinquencies24m().doubleValue(), "numDelinquencies24m", activeMatrix.getBands());
+        double pEmployment = lookupPoints(request.employmentYears().doubleValue(), "employmentYears", activeMatrix.getBands());
 
-        for (SamRiskProperties.ParameterRule rule : rules) {
-            double rawValue = resolveFeatureValue(request, rule.getFeature());
-            double bandPoints = lookupBandPoints(rawValue, rule.getBands());
-            double normalizedWeight = rule.getWeight() / weightSum;
-            double contribution = bandPoints * normalizedWeight;
-            weightedRisk += contribution;
+        // Normalized weight division to handle both 100-scale and 1.0-scale weights seamlessly
+        double scaleFactor = weightSum; 
+        double cIncome = pIncome * (wIncome / scaleFactor);
+        double cDti = pDti * (wDti / scaleFactor);
+        double cCreditMonths = pCreditMonths * (wCreditMonths / scaleFactor);
+        double cDelinquencies = pDelinquencies * (wDelinquencies / scaleFactor);
+        double cEmployment = pEmployment * (wEmployment / scaleFactor);
 
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("rawValue", rawValue);
-            row.put("bandRiskPoints", bandPoints);
-            row.put("weight", rule.getWeight());
-            row.put("normalizedWeight", round(normalizedWeight, 4));
-            row.put("weightedContribution", round(contribution, 2));
-            breakdown.put(rule.getFeature(), row);
+        double totalRiskScore = cIncome + cDti + cCreditMonths + cDelinquencies + cEmployment;
+        double roundedScore = round(totalRiskScore, 2);
+        double probability = round(roundedScore / 100.0, 6);
+
+        // Populate breakdown audit map
+        breakdown.put("annualIncome", buildRow(request.annualIncome().doubleValue(), pIncome, wIncome, wIncome / scaleFactor, cIncome));
+        breakdown.put("debtToIncome", buildRow(request.debtToIncome().doubleValue(), pDti, wDti, wDti / scaleFactor, cDti));
+        breakdown.put("creditMonths", buildRow(request.creditMonths().doubleValue(), pCreditMonths, wCreditMonths, wCreditMonths / scaleFactor, cCreditMonths));
+        breakdown.put("numDelinquencies24m", buildRow(request.numDelinquencies24m().doubleValue(), pDelinquencies, wDelinquencies, wDelinquencies / scaleFactor, cDelinquencies));
+        breakdown.put("employmentYears", buildRow(request.employmentYears().doubleValue(), pEmployment, wEmployment, wEmployment / scaleFactor, cEmployment));
+
+        // Determine dynamic risk category based on database-configured thresholds
+        String riskCategory;
+        String recommendation;
+        if (roundedScore <= activeMatrix.getLowRiskThreshold()) {
+            riskCategory = "LOW";
+            recommendation = "APPROVE (Automatic Auto-underwriting Cleared)";
+        } else if (roundedScore <= activeMatrix.getMediumRiskThreshold()) {
+            riskCategory = "MEDIUM";
+            recommendation = "REFER TO MANUAL UNDERWRITING REVIEW";
+        } else {
+            riskCategory = "HIGH";
+            recommendation = "REJECT (Automatic Risk Assessment Hard Stop)";
         }
 
-        double riskScore = round(weightedRisk, 2);
-        double probability = round(riskScore / 100.0, 6);
+        breakdown.put("_formulaTotalRiskScore", roundedScore);
+        breakdown.put("_matrixVersion", activeMatrix.getVersion());
+        breakdown.put("riskCategory", riskCategory);
+        breakdown.put("recommendation", recommendation);
 
         Map<String, Object> features = featureMap(request);
-        breakdown.put("_formulaTotalRiskScore", riskScore);
 
         return new RiskScoreResponse(
                 probability,
-                riskScore,
+                roundedScore,
                 features,
                 "FORMULA",
                 breakdown,
-                null,
-                riskScore);
+                riskCategory,
+                roundedScore);
     }
 
-    private static double lookupBandPoints(double value, List<SamRiskProperties.Band> bands) {
-        if (bands == null || bands.isEmpty()) {
-            throw new IllegalStateException("Parameter bands cannot be empty");
+    private static double lookupPoints(double value, String featureName, List<ScoringMatrixBand> bands) {
+        List<ScoringMatrixBand> filtered = bands.stream()
+                .filter(b -> featureName.equals(b.getFeatureName()))
+                .toList();
+        if (filtered.isEmpty()) {
+            throw new IllegalStateException("No dynamic bands configured for feature: " + featureName);
         }
-        for (SamRiskProperties.Band band : bands) {
-            if (value <= band.getMaxValue()) {
+        for (ScoringMatrixBand band : filtered) {
+            if (value >= band.getMinValue() && value <= band.getMaxValue()) {
                 return band.getRiskPoints();
             }
         }
-        return bands.get(bands.size() - 1).getRiskPoints();
+        // Fallback to highest band points if value overflows configured ranges
+        return filtered.get(filtered.size() - 1).getRiskPoints();
     }
 
-    private static double resolveFeatureValue(RiskScoreRequest request, String feature) {
-        return switch (feature) {
-            case "annualIncome" -> require(request.annualIncome(), feature);
-            case "debtToIncome" -> require(request.debtToIncome(), feature);
-            case "creditMonths" -> require(request.creditMonths(), feature);
-            case "numDelinquencies24m" -> require(request.numDelinquencies24m(), feature);
-            case "employmentYears" -> require(request.employmentYears(), feature);
-            default -> throw new IllegalArgumentException("Unknown formula feature: " + feature);
-        };
-    }
-
-    private static double require(Number value, String feature) {
-        if (value == null) {
-            throw new IllegalArgumentException("Missing feature for formula: " + feature);
-        }
-        return value.doubleValue();
+    private Map<String, Object> buildRow(double raw, double points, double weight, double normWeight, double contribution) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("rawValue", raw);
+        r.put("bandRiskPoints", points);
+        r.put("weight", weight);
+        r.put("normalizedWeight", round(normWeight, 4));
+        r.put("weightedContribution", round(contribution, 2));
+        return r;
     }
 
     private static Map<String, Object> featureMap(RiskScoreRequest request) {
@@ -122,3 +154,4 @@ public class ConfigurableRiskFormulaEngine {
         return BigDecimal.valueOf(v).setScale(scale, RoundingMode.HALF_UP).doubleValue();
     }
 }
+

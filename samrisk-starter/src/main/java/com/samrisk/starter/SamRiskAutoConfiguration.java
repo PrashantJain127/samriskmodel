@@ -1,5 +1,7 @@
 package com.samrisk.starter;
 
+import java.time.Duration;
+
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
@@ -20,6 +22,10 @@ public class SamRiskAutoConfiguration {
 
     @Bean
     public RestTemplate samriskMlRestTemplate(RestTemplateBuilder builder) {
-        return builder.build();
+        return builder
+                .connectTimeout(Duration.ofMillis(3000))
+                .readTimeout(Duration.ofMillis(3000))
+                .build();
     }
 }
+
