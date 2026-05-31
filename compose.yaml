@@ -1,0 +1,11 @@
+# SamRisk local stack: ML scorer + optional MySQL for standalone samrisk-app.
+services:
+  risk-scoring:
+    build:
+      context: ./risk-scoring-sklearn
+      dockerfile: Dockerfile
+    container_name: samrisk-ml
+    ports:
+      - "8765:8765"
+    environment:
+      RISK_SCORING_PORT: "8765"

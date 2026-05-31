@@ -1,0 +1,47 @@
+# Default inclusive-finance scorecard (override in your app’s application.yml).
+samrisk:
+  scoring:
+    mode: FORMULA
+    ml-enabled: false
+    base-url: http://127.0.0.1:8765
+    hybrid:
+      ml-weight: 0.4
+      formula-weight: 0.6
+  formula:
+    enabled: true
+    parameters:
+      - feature: annualIncome
+        weight: 0.20
+        bands:
+          - { max-value: 25000, risk-points: 88 }
+          - { max-value: 50000, risk-points: 58 }
+          - { max-value: 100000, risk-points: 35 }
+          - { max-value: 999999999, risk-points: 18 }
+      - feature: debtToIncome
+        weight: 0.25
+        bands:
+          - { max-value: 0.30, risk-points: 15 }
+          - { max-value: 0.45, risk-points: 42 }
+          - { max-value: 0.60, risk-points: 68 }
+          - { max-value: 1.0, risk-points: 90 }
+      - feature: creditMonths
+        weight: 0.15
+        bands:
+          - { max-value: 12, risk-points: 82 }
+          - { max-value: 36, risk-points: 55 }
+          - { max-value: 72, risk-points: 32 }
+          - { max-value: 999999, risk-points: 15 }
+      - feature: numDelinquencies24m
+        weight: 0.25
+        bands:
+          - { max-value: 0, risk-points: 10 }
+          - { max-value: 1, risk-points: 45 }
+          - { max-value: 2, risk-points: 72 }
+          - { max-value: 999999, risk-points: 95 }
+      - feature: employmentYears
+        weight: 0.15
+        bands:
+          - { max-value: 1, risk-points: 85 }
+          - { max-value: 3, risk-points: 52 }
+          - { max-value: 5, risk-points: 30 }
+          - { max-value: 999999, risk-points: 12 }

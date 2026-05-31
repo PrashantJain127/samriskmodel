@@ -1,0 +1,142 @@
+{
+  "info": {
+    "name": "SamRisk",
+    "description": "Customer risk scoring — embed in SamLMS (`/lms/v2/risk`) or standalone (`/api/v1/risk`).\n\nPrerequisites:\n1. Run DB migration V1 (or samrisk-app with Flyway)\n2. Start ML: `docker compose up -d risk-scoring` in samrisk folder\n3. Set `samrisk.scoring.enabled=true` in LMS",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "lmsBaseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "standaloneBaseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "riskBasePath",
+      "value": "/lms/v2/risk"
+    },
+    {
+      "key": "customerId",
+      "value": "C001"
+    }
+  ],
+  "item": [
+    {
+      "name": "SamLMS embedded",
+      "item": [
+        {
+          "name": "1 - Upsert customer profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"annualIncome\": 42000,\n  \"employmentYears\": 1.5,\n  \"incomeSource\": \"APPLICATION\"\n}"
+            },
+            "url": "{{lmsBaseUrl}}{{riskBasePath}}/customer-profile"
+          }
+        },
+        {
+          "name": "2 - Save bureau snapshot",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"bureauSource\": \"CIBIL\",\n  \"creditMonths\": 18,\n  \"numDelinquencies24m\": 2,\n  \"totalMonthlyObligations\": 1470,\n  \"rawReference\": \"demo-pull-001\"\n}"
+            },
+            "url": "{{lmsBaseUrl}}{{riskBasePath}}/bureau-snapshot"
+          }
+        },
+        {
+          "name": "3 - Preview features (no ML)",
+          "request": {
+            "method": "GET",
+            "url": "{{lmsBaseUrl}}{{riskBasePath}}/features/customer/{{customerId}}"
+          }
+        },
+        {
+          "name": "4 - Score customer (profile + bureau)",
+          "request": {
+            "method": "POST",
+            "url": "{{lmsBaseUrl}}{{riskBasePath}}/score/customer/{{customerId}}"
+          }
+        },
+        {
+          "name": "5 - Score raw features (direct ML)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"annualIncome\": 42000,\n  \"debtToIncome\": 0.42,\n  \"creditMonths\": 18,\n  \"numDelinquencies24m\": 2,\n  \"employmentYears\": 1.5\n}"
+            },
+            "url": "{{lmsBaseUrl}}{{riskBasePath}}/score"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Standalone samrisk-app",
+      "item": [
+        {
+          "name": "Upsert customer profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"annualIncome\": 92000,\n  \"employmentYears\": 12,\n  \"incomeSource\": \"APPLICATION\"\n}"
+            },
+            "url": "{{standaloneBaseUrl}}/api/v1/risk/customer-profile"
+          }
+        },
+        {
+          "name": "Save bureau snapshot",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"bureauSource\": \"CIBIL\",\n  \"creditMonths\": 120,\n  \"numDelinquencies24m\": 0,\n  \"totalMonthlyObligations\": 1533.33\n}"
+            },
+            "url": "{{standaloneBaseUrl}}/api/v1/risk/bureau-snapshot"
+          }
+        },
+        {
+          "name": "Score customer",
+          "request": {
+            "method": "POST",
+            "url": "{{standaloneBaseUrl}}/api/v1/risk/score/customer/{{customerId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ML sidecar (direct)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8765/health"
+          }
+        },
+        {
+          "name": "Score v1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"annualIncome\": 42000,\n  \"debtToIncome\": 0.42,\n  \"creditMonths\": 18,\n  \"numDelinquencies24m\": 2,\n  \"employmentYears\": 1.5\n}"
+            },
+            "url": "http://localhost:8765/v1/score"
+          }
+        }
+      ]
+    }
+  ]
+}

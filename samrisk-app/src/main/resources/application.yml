@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: samrisk
+  config:
+    import: optional:classpath:application-samrisk-default.yml
+  datasource:
+    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3306}/samlms?allowPublicKeyRetrieval=true&useSSL=false
+    username: samlms
+    password: bIeyjtdQvG0bEx
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+server:
+  port: 8081
+
+samrisk:
+  enabled: true
+  api:
+    base-path: /api/v1/risk
+  scoring:
+    mode: FORMULA
+    ml-enabled: false
+    base-url: http://127.0.0.1:8765
+  formula:
+    enabled: true
